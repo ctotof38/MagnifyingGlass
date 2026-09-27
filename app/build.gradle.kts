@@ -11,19 +11,35 @@ android {
 
     defaultConfig {
         applicationId = "com.totof.magnifyingglass"
-        minSdk = 32
+        minSdk = 31
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
+    }
+
+    androidResources {
+        localeFilters += listOf("fr", "en")
     }
 
     buildTypes {
         release {
-            optimization {
-                enable = false
-            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt")
+            )
+        }
+        create("staging") {
+            initWith(getByName("release"))
+            matchingFallbacks.add("release")
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".staging"
         }
     }
     compileOptions {
@@ -38,7 +54,12 @@ android {
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("magnifying-glass.apk")
+            output.outputFileName.set("magnifying-glass-debug.apk")
+        }
+    }
+    onVariants(selector().withBuildType("staging")) { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("magnifying-glass-staging.apk")
         }
     }
 }
