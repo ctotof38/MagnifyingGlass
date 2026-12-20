@@ -1,9 +1,12 @@
 package com.totof.magnifyingglass
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.MediaStore
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -11,10 +14,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.totof.magnifyingglass.ui.theme.MagnifyingGlassTheme
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +112,7 @@ fun MagnifyingGlassScreen(
     val layoutDirection = LocalLayoutDirection.current
     val previewView = remember { PreviewView(context) }
     val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+    val imageCapture = remember { ImageCapture.Builder().build() }
 
     var camera by remember { mutableStateOf<Camera?>(null) }
     var zoomRatio by remember { mutableFloatStateOf(1f) }
@@ -123,7 +132,8 @@ fun MagnifyingGlassScreen(
             camera = cameraProvider.bindToLifecycle(
                 lifecycleOwner,
                 cameraSelector,
-                preview
+                preview,
+                imageCapture
             )
             val zoomState = camera?.cameraInfo?.zoomState?.value
             minZoom = zoomState?.minZoomRatio ?: 1f
@@ -138,9 +148,51 @@ fun MagnifyingGlassScreen(
         camera?.cameraControl?.setZoomRatio(zoomRatio)
     }
 
+    val takePhoto = {
+        val name = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.US)
+            .format(System.currentTimeMillis())
+        val contentValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/MagnifyingGlass")
+        }
+
+        val outputOptions = ImageCapture.OutputFileOptions
+            .Builder(
+                context.contentResolver,
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                contentValues
+            )
+            .build()
+
+        imageCapture.takePicture(
+            outputOptions,
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onError(exc: ImageCaptureException) {
+                    Log.e("MagnifyingGlass", "Photo capture failed: ${exc.message}", exc)
+                    Toast.makeText(context, "Erreur lors de la capture", Toast.LENGTH_SHORT).show()
+                }
+
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    val msg = "Photo enregistrée avec succès"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    Log.d("MagnifyingGlass", "Photo saved: ${output.savedUri}")
+                }
+            }
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        takePhoto()
+                    }
+                )
+            }
             .pointerInput(Unit) {
                 detectTransformGestures { _, _, zoom, _ ->
                     val newZoom = (zoomRatio * zoom).coerceIn(minZoom, maxZoom)
@@ -166,6 +218,14 @@ fun MagnifyingGlassScreen(
                 )
         ) {
             Text(
+                text = "Double-tap to take photo",
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 4.dp)
+            )
+            Text(
                 text = "Zoom: ${"%.1f".format(zoomRatio)}x",
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
@@ -180,3 +240,4 @@ fun MagnifyingGlassScreen(
         }
     }
 }
+
